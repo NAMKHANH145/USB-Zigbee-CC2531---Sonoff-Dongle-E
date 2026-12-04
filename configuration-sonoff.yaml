@@ -1,0 +1,22 @@
+version: 4
+
+homeassistant:
+  enabled: false
+
+mqtt:
+  base_topic: zigbee2mqtt
+  server: mqtt://172.18.0.2:1883
+
+# Sonoff Zigbee 3.0 USB Dongle Plus V2 (EFR32MG21, EZSP 13) — coordinator
+serial:
+  port: @PORT@
+  adapter: ember
+
+frontend:
+  enabled: true
+  port: 8080
+
+permit_join: true
+
+advanced:
+  log_level: info

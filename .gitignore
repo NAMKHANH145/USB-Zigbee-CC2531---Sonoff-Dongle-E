@@ -1,0 +1,25 @@
+# Bộ biên dịch (không đưa lên git: ~700 MB, tái tạo được)
+cc2531-node/llvm-src/
+cc2531-node/llvm-toolchain/
+cc2531-node/stack/
+
+# Sản phẩm build trung gian
+cc2531-node/app-128k-assoc/build/
+!cc2531-node/app-128k-assoc/build/firmware.hex
+!cc2531-node/app-128k-assoc/build/receipt.json
+build-*/
+verify-*/
+**/__pycache__/
+*.pyc
+*.o
+*.elf
+
+# Dữ liệu chạy của z2m / mosquitto
+data-sonoff/log/
+data-cc2531/
+mosquitto-data/
+*.log
+
+# Thư mục ảo
+.venv/
+pc/.venv/

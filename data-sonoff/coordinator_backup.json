@@ -1,0 +1,46 @@
+{
+  "metadata": {
+    "format": "zigpy/open-coordinator-backup",
+    "version": 1,
+    "source": "zigbee-herdsman@11.2.0",
+    "internal": {
+      "date": "2026-12-04T23:12:27.209Z",
+      "ezspVersion": 16
+    }
+  },
+  "stack_specific": {
+    "ezsp": {
+      "hashed_tclk": "5a6967426565416c6c69616e63653039"
+    }
+  },
+  "coordinator_ieee": "b3d166feff091f90",
+  "pan_id": "1a63",
+  "extended_pan_id": "1122334455667799",
+  "nwk_update_id": 0,
+  "security_level": 5,
+  "channel": 11,
+  "channel_mask": [
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26
+  ],
+  "network_key": {
+    "key": "01030507090b0d0f00020406080a0c0d",
+    "sequence_number": 0,
+    "frame_counter": 20110
+  },
+  "devices": []
+}

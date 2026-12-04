@@ -1,0 +1,48 @@
+version: 5
+homeassistant:
+  enabled: false
+mqtt:
+  base_topic: zigbee2mqtt
+  server: mqtt://172.18.0.2:1883
+serial:
+  port: /dev/serial/by-id/usb-Itead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_V2_6401d88e3bb5f011929922b29050ea0e-if00-port0
+  adapter: ember
+frontend:
+  enabled: true
+  port: 8080
+permit_join: true
+external_converters:
+  - cc2531_uart.js
+advanced:
+  log_level: debug
+  pan_id: 6755
+  ext_pan_id:
+    - 17
+    - 34
+    - 51
+    - 68
+    - 85
+    - 102
+    - 119
+    - 153
+  network_key:
+    - 1
+    - 3
+    - 5
+    - 7
+    - 9
+    - 11
+    - 13
+    - 15
+    - 0
+    - 2
+    - 4
+    - 6
+    - 8
+    - 10
+    - 12
+    - 13
+  channel: 11
+devices:
+  '0x00124b000feb81c6':
+    friendly_name: '0x00124b000feb81c6'
