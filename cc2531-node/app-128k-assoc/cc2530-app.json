@@ -1,0 +1,16 @@
+{
+  "schema": "cc2530-app/1",
+  "name": "cc2531_128k_rxprobe",
+  "description": "CC2531 128 KB: USB CDC text -> NWK-secured ZCL report on a fixed network (no join)",
+  "defines": [
+    "-DCC2531_APP_NO_WORKSPACE_GUARD"
+  ],
+  "include": [
+    "include"
+  ],
+  "units": {
+    "join_smoke_main": "src/main.c",
+    "zcl_sensor": "src/stub.c",
+    "lg_esl29_rev03": "boards/cc2531_dongle.c"
+  }
+}
