@@ -1,0 +1,120 @@
+{
+  "schema": "cc2530-llvm-build/1",
+  "status": "PASS",
+  "identity": {
+    "compiler": {
+      "binaries": {
+        "clang": "1e4fd442273e35d411a16c9851f666f1218c495b2d5b06970dea072723aeb799",
+        "ld.lld": "09e84e19894e563ba9a5d6bcac757b6b7b79c33fb62193bff1203549820d6538",
+        "llvm-objcopy": "6fb5cc7d8509cab878a5b5b3f283aa71b7ac997b66e6d33556030c123d5b30bb",
+        "llvm-ar": "5fc00082a6e01aca35917839cf51697f746828fa45edee29dfd5b438a5542591",
+        "llvm-objdump": "90f398f74334206123deb6c6851d4dc0f530ac7b78290565f92fdda3b756412a"
+      },
+      "version": "clang version 23.1.3 (https://github.com/faronov/llvm-project ddc974b4607677930befe13218f866f5c8110c90)",
+      "llvm_commit": "ddc974b4607677930befe13218f866f5c8110c90",
+      "llvm_diff": null,
+      "sources": {
+        "llvm/lib/Target/MCS51/mcs51-runtime.c": "79eece665c4c90e8690a07748443d1cfa6a506dd6b11b8fe69df59ddbd4900d9",
+        "llvm/lib/Target/MCS51/cc2530_startup.s": "6e7173ababd3d6e4d01df77a60553bcb91055a071267f12ac588bdea8ee363db",
+        "llvm/lib/Target/MCS51/cc2530.ld": "8cece522a43d49dda9e70a9d054501334ca4ee9a0a4258d2c39fa1f4d105a29a",
+        "llvm/lib/Target/MCS51/test/mcs51-flat-sim.ld": "2f5d354b50897cc0d4957c6de8fe4c2aff86c22da61c0e8d1f4723ea39b63ad7",
+        "llvm/lib/Target/MCS51/verify-generic-pointer-runtime.sh": "0d0d7c7e515308f066acb6b15f18bc60bf3939d758e71b97a8cec81b43759036",
+        "llvm/lib/Target/MCS51/verify-arith32-runtime.sh": "3c19cffb097ee1d9e3c9d863f6579524c06f240292c49d4ba80d016fbd92523e",
+        "llvm/lib/Target/MCS51/verify-div64-runtime.sh": "e7d7dc30a086b552bac78de49b8ecfc392b09c24ec36585170f8ced2d6f8783d",
+        "llvm/test/CodeGen/8051/Inputs/arith32-runtime.c": "d5229447ecaaf48ffd1bcb4c20062c378d57fb33ddf5c93b44d9e38fcd638655",
+        "llvm/test/CodeGen/8051/Inputs/division64-runtime.c": "e4631547c85f82f62aa0cd4acf0f20ab88ba28a644a2879582a284f590d2b23f",
+        "llvm/test/CodeGen/8051/Inputs/generic-pointer-runtime.c": "a48c9386f10ec08353c4a8394bc8a4c991e6af0b397d36baa1e78a201dd6338e"
+      }
+    },
+    "firmware": {
+      "commit": "473adac6ec0788aa220ac0c85d42967e2b28cb0e",
+      "dirty": false,
+      "files": 668,
+      "tree": "c0bf8ac3344463432c96e277e3d48ed944b1a0a0066bf5b4251b9f19584b40e9"
+    },
+    "expected_llvm_revision": "ddc974b4607677930befe13218f866f5c8110c90",
+    "paths": {
+      "tools": "/work/llvm-toolchain/bin",
+      "llvm_src": "/work/llvm-src",
+      "clang": "/work/llvm-toolchain/bin/clang-23",
+      "ld.lld": "/work/llvm-toolchain/bin/lld",
+      "llvm-objcopy": "/work/llvm-toolchain/bin/llvm-objcopy",
+      "llvm-ar": "/work/llvm-toolchain/bin/llvm-ar",
+      "llvm-objdump": "/work/llvm-toolchain/bin/llvm-objdump"
+    },
+    "board": "external",
+    "image": "join",
+    "variant": "app",
+    "abi": "-mllvm -mcs51-csr=none -mllvm -mcs51-wide-args -mllvm -mcs51-rn-words",
+    "static_frames": "-mllvm -mcs51-static-frames",
+    "fixture_flags": null,
+    "app": {
+      "manifest": {
+        "schema": "cc2530-app/1",
+        "name": "cc2531_128k_rxprobe",
+        "description": "CC2531 128 KB: USB CDC text -> NWK-secured ZCL report on a fixed network (no join)",
+        "defines": [
+          "-DCC2531_APP_NO_WORKSPACE_GUARD"
+        ],
+        "include": [
+          "include"
+        ],
+        "units": {
+          "join_smoke_main": "src/main.c",
+          "zcl_sensor": "src/stub.c",
+          "lg_esl29_rev03": "boards/cc2531_dongle.c"
+        }
+      },
+      "tree": {
+        "commit": "06431e83a5b71c2f98e61f204ffe02ee53f262d0",
+        "dirty": true,
+        "files": 59,
+        "tree": "44c4106bad61072c23f83ded963049325fe1bcfec3f88731fe80a7800ebbb9c2"
+      }
+    }
+  },
+  "admission": {
+    "rules": {
+      "incorrect_bank_thunks == 0": true,
+      "stack_argument_entry_violations == 0": true,
+      "static_stack_proof PASS": true,
+      "stack_demand <= 128": true,
+      "startup/runtime/memory/fixed-address/SFR proofs PASS": true,
+      "generic_pointer_sites all OK": true,
+      "no image bytes in reserved NV/lock region": true,
+      "translation_units == 45": true
+    },
+    "measured": {
+      "code": 33342,
+      "common": 8602,
+      "xdata_bss": 3648,
+      "xdata_data": 101,
+      "pdata_bss": 64,
+      "bank_free": {
+        ".bank1": 8028,
+        ".bank2": 32768,
+        ".bank3": 32768,
+        ".bank4": 32768,
+        ".bank5": 32768,
+        ".bank6": 32768,
+        ".bank7": 26624
+      },
+      "stack_demand": 75,
+      "stack_capacity": 128,
+      "thunks": 87,
+      "gp_sites": 26,
+      "elf_sha256": "fdb667caeb64eedbef16301d03c954a28618cf4049e51611b31b15ca41925dcb",
+      "hex_sha256": "2b24294949c7cf774374c8fb976d971f8d73425b116bc6ed809b62c9a2063fc7"
+    },
+    "delta_vs_reference": {
+      "code": -179790,
+      "common": -10109,
+      "stack_demand": -31
+    }
+  },
+  "elf": "/work/app-128k-assoc/build/8f411051961c15ccce0ab507/fw/link/hw1.elf",
+  "hex": "/work/app-128k-assoc/build/8f411051961c15ccce0ab507/fw/audit/hw1.hex",
+  "elf_sha256": "fdb667caeb64eedbef16301d03c954a28618cf4049e51611b31b15ca41925dcb",
+  "hex_sha256": "2b24294949c7cf774374c8fb976d971f8d73425b116bc6ed809b62c9a2063fc7",
+  "receipt_sha256": "85b66d231f4a0756a70a0d4c3d277c5760959c73c3b33534f9b6da2e54796b85"
+}
