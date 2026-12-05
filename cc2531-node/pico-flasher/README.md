@@ -34,12 +34,18 @@ Trong lab, Pico thường là **`/dev/ttyACM0`** (CC2531 chiếm các số sau).
 
 ## 2. Nối dây — chỉ 4 dây
 
-| CC2531 debug header (2×5) | Pico | Physical pin Pico |
+| CC2531 debug header (2×5) | Pico (theo `sketch/sketch.ino`) | Physical pin Pico |
 |---|---|---|
-| pin **1** GND | GND | pin 8 (hoặc 13/18) |
-| pin **3** DC | **GP3** | pin 5 |
-| pin **4** DD | **GP4** | pin 6 |
-| pin **7** RESET | **GP2** | pin 4 |
+| pin **1** GND | GND | pin 3/8/13/18/23/28/33/38 |
+| pin **3** DC | **GP11** (`#define PIN_DC 11`) | **pin 15** |
+| pin **4** DD | **GP12** (`#define PIN_DD 12`) | **pin 16** |
+| pin **7** RESET | **GP10** (`#define PIN_RESET 10`) | **pin 14** |
+
+> ⚠️ **Con số trong `#define` là số GPIO, không phải nhãn in trên board.** Bản
+> README cũ ghi GP3/GP4/GP2 (sai) — làm theo bảng đó thì Pico điều khiển nhầm
+> chân, và `I` chỉ trả `ERR identify` trong khi dây vẫn "thông mạch" nếu bạn đo
+> từ Pico tới board. Nếu nghi ngờ, kiểm tra bằng lệnh `G` (xem §3.1): Pico sẽ
+> kéo DC và đọc lại DD trên đúng các chân nó đang dùng.
 
 ### Đánh số header 2×5 — chiều nhìn
 

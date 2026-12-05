@@ -34,11 +34,19 @@ def cmd(link, text, wait=0.6):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", default="/dev/ttyACM0")
+    ap.add_argument("--slow", type=int, default=0, metavar="US",
+                    help="thử chip rev cũ: đặt nửa xung debug clock = US microsecond "
+                         "(1..50) và vào debug mode bằng RST (giữ RESET 15 ms + 2 xung DC 10 us)")
     a = ap.parse_args()
 
     link = serial.Serial(a.port, 115200, timeout=2)
     time.sleep(0.3)
     link.reset_input_buffer()
+    print("Chân Pico mà sketch đang dùng: RESET=GP10 (pin 14), DC=GP11 (pin 15),")
+    print("                               DD=GP12 (pin 16), GND = bất kỳ chân GND.")
+    if a.slow:
+        print("N %d   :" % a.slow, cmd(link, "N %d" % a.slow))
+        print("RST   :", cmd(link, "RST", wait=1.0))
     print("P     :", cmd(link, "P"))
     print("G     :", cmd(link, "G"))
     print("I     :", cmd(link, "I"))
