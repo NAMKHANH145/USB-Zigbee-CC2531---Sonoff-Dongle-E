@@ -1,28 +1,295 @@
-# CC2531 node firmware — trạng thái, thiết lập, quy trình
+# CC2531 node firmware — hướng dẫn đầy đủ
 
-Mục tiêu: **PC → USB (CDC) → CC2531 → Zigbee → Sonoff → z2m/MQTT**.
-Toàn bộ toolchain nằm trong folder này: không cần IAR, không cần Windows, không cần CC Debugger thật.
+Firmware C tự build cho **TI CC2531 (128 KB)**: biến một CC2531 thành thiết bị
+Zigbee cuối (sleepy end device) nói chuyện với coordinator EmberZNet (Sonoff
+Dongle-E) và chuyển mỗi byte nhận qua USB CDC thành một ZCL Report.
 
-> **Cập nhật 05/12/2026 — TRẠNG THÁI CUỐI.** Firmware duy nhất là
-> `app-128k-assoc/`; ảnh phát hành `app-128k-assoc/build/firmware.hex`
-> (92 404 B, commit `be008db`) đã nạp và **verify OK** trên cả 2 chip CC2531
-> trong lab. Hai con dùng chung một ảnh, khác serial USB (lấy từ IEEE):
-> `usb-opencode_TI_CC2531_Zigbee_1209_<IEEE>-if00`.
->
-> Đã chạy end-to-end: PC → USB CDC → ZCL Report → Sonoff Dongle-E → zigbee2mqtt.
-> Nguyên nhân gốc từng làm mất toàn bộ report (a-data của NWK security) ghi ở
-> `../HANDOFF.md` §13–§14; việc còn lại (ZDO interview, Verify/Confirm Key) ở
-> `../PLAN.md` mục 3–4.
->
-> Nạp chip: `python3 pico-flasher/cc_flash.py --port /dev/ttyACM0 flash \
-> app-128k-assoc/build/firmware.hex` — xong nhớ chip tự chạy lại, còn nếu chỉ
-> `verify` thì chip bị halt, phải gửi `S`/reset.
->
-> Các app thử nghiệm cũ (`app-128k`, `app-128k-rx`, `app-coord`, `app-uart`,
-> `app-zigbee-uart`) và toàn bộ `build-*/` đã xoá; mọi tham chiếu tới chúng
-> trong tài liệu dưới đây chỉ còn giá trị lịch sử.
-> `llvm-src/` thu gọn bằng sparse-checkout (chỉ target MCS51 + input 8051)
-> nhưng vẫn đúng commit pinned nên build tái lập từng byte.
+```
+PC ──USB CDC (/dev/ttyACM*)──► CC2531 ──Zigbee 3.0, PAN 0x1A63, ch11──►
+Sonoff Dongle-E (EmberZNet 8.0.3) ──EZSP/USB──► zigbee2mqtt ──MQTT──► PC
+```
+
+**Trạng thái 05/12/2026:** chuỗi trên chạy thông trên **2 chip CC2531** trong lab,
+ảnh phát hành `app-128k-assoc/build/firmware.hex` (92 404 B) đã `verify` OK trên
+cả hai. Không dùng IAR, không cần Windows, không cần CC Debugger thật — chỉ cần
+Raspberry Pi Pico làm mạch nạp.
+
+---
+
+## 1. Phần cứng và công cụ
+
+| Thành phần | Vai trò | Nhận dạng |
+|---|---|---|
+| CC2531 #1 | node Zigbee | IEEE `00:12:4b:00:0f:eb:81:c6`, USB `1209:cc31`, serial `00124B000FEB81C6` |
+| CC2531 #3 | node Zigbee | IEEE `00:12:4b:00:09:f0:bd:63`, USB `1209:cc31`, serial `00124B0009F0BD63` |
+| Raspberry Pi Pico (RP2040) | mạch nạp CC Debugger bit-bang | `2e8a:000a`, trả lời `PONG PICO_CCDBG 1` |
+| Sonoff Zigbee 3.0 Dongle Plus V2 (EFR32MG21) | coordinator | `10c4:ea60`, `/dev/ttyUSB0`, EmberZNet 8.0.3.0 build 581, EZSP 16 |
+
+Công cụ trong repo:
+
+```
+app-128k-assoc/       firmware (C, LLVM cho MCS51)
+pico-flasher/         sketch RP2040 + cc_flash.py (nạp/verify/erase qua /dev/ttyACM0)
+llvm-toolchain/       clang cho MCS51 (prebuilt, ~335 MB)     ── không đưa lên git
+llvm-src/             nguồn LLVM thu gọn bằng sparse-checkout  ── không đưa lên git
+stack/                harness build (firmware.py, profile, tests) ── không đưa lên git
+```
+
+---
+
+## 2. Bản đồ mã nguồn
+
+| File | Nội dung |
+|---|---|
+| `src/main.c` | toàn bộ logic: boot, MAC association, keepalive poll, NWK security, report(), telemetry, (tuỳ chọn) trả lời ZDO |
+| `src/usb_cdc.c` | driver USB CDC-ACM: descriptor, EP0 control, bulk OUT→RX buffer. **Đã ổn định, chỉ sửa descriptor khi cần** |
+| `src/usb_tx.c` | kênh telemetry: bulk **IN** (EP2), in `TXF/FJ/AR/NS/...` ra `/dev/ttyACM*` |
+| `src/stub.c` | ký hiệu rỗng để manifest build vừa (`zcl_sensor`) |
+| `boards/cc2531_dongle.c` | mô tả board (clock, RF, LED) |
+| `include/app_config.h`, `include/app_zcl.h` | hằng số cấu hình app / ZCL |
+
+Biên dịch: `stack/tools/llvm/firmware.py` (Docker image `build-env:1`) — sinh
+`firmware.elf`, `firmware.hex`, `receipt.json` và chạy **admission check**
+(bank layout, stack demand ≤ 128 B, `AUDIT_OK`).
+
+---
+
+## 3. Kiến trúc hoạt động
+
+### 3.1 Trình tự boot (`main()`)
+
+1. **Clock**: `CLKCONCMD = 0x80` → chọn RC 32 kHz nội (module không có crystal
+   32 kHz), giữ XOSC 32 MHz; chờ `CLKCONSTA` đổi. Không có bước này thì Sleep
+   Timer đứng yên và mọi deadline radio hết hạn ngay (`RADIO_AUTOACK_TIME_ERROR`).
+2. **Sequence number**: lấy mẫu `ST0/ST1/ST2` để `mac_seq`/`nwk_seq` khác nhau
+   mỗi lần boot (parent loại frame trùng theo `(addr, seq)`).
+3. **`nwk_counter = 0x0400`** — TC giữ counter cao nhất đã nhận cho mỗi IEEE.
+4. **USB**: đọc IEEE từ info page → dựng **serial string descriptor** → `usb_cdc_init()`
+   → chờ `SET_CONFIGURATION` (giới hạn ~60×25000 vòng poll, hết hạn vẫn boot tiếp
+   nên board không cắm USB vẫn join được).
+5. **Radio**: `mac_radio_init()` (channel 11, PAN 0x1A63, power F5, auto-ACK).
+6. **Association** (tối đa 4 vòng, mỗi vòng quét nhiều biến thể frame):
+   `probe_beacon()` → Association Request → chờ Association Response (auto-ACK
+   phần cứng là bắt buộc, 864 µs) → nhận short address → `mac_radio_configure`.
+7. **Poll** vài cửa sổ để nhận APS Transport Key (bỏ qua, vì đã có network key).
+8. **Device Announce** (broadcast `0xFFFD`, capability `0x80` = sleepy).
+9. **Request Key** (APS cmd `0x04`, keytype `0x04`) → poll → khi Transport Key
+   tới thì gửi **Verify Key** (`0x07`) + **Confirm Key** (`0x08`).
+10. **Vòng chính**: keepalive poll ~0.5 s + đọc byte từ USB → `report(byte)`.
+
+### 3.2 Keepalive (vì sao cần)
+
+Node khai báo `RxOnWhenIdle = 0`. Nếu không poll, parent **xoá child entry**
+(EmberZNet: end-device timeout) và mọi report sau đó bị bỏ vì "unknown address"
+— đúng hiện tượng từng gặp: radio `TX_DONE` nhưng coordinator không log gì.
+
+`service_poll()` gửi **MAC Data Request** mỗi ~0.5 s; mỗi poll vừa giữ child vừa
+kéo frame parent đang giữ hộ.
+
+### 3.3 Đường phát dữ liệu
+
+`report(byte)` dựng APS data frame + ZCL Report Attributes:
+
+```
+[APS] FC=0x00 | dstEP=1 | cluster=0x0402 | profile=0x0104 | srcEP=1 | apsCtr
+[ZCL] 0x18 | tsn | 0x0A (Report Attributes) | attr 0x0000 | type 0x29 (int16) | value
+value = 0x2000 | byte      ← đánh dấu để converter phía z2m nhận ra
+```
+
+rồi `send_secured()` bọc NWK security và gửi unicast tới coordinator.
+Nếu MAC fail, vòng chính thử lại 2 lần nữa (trước đây mất byte vĩnh viễn).
+
+---
+
+## 4. Giao thức — các điểm đã kiểm chứng bằng số đo
+
+### 4.1 MAC frame
+
+| Trường | Giá trị | Ghi chú |
+|---|---|---|
+| FCF | `0x8861` unicast / `0x8841` broadcast | data, ACK request, **frame version 0** (version 1 từng bị lọc) |
+| PAN | `0x1A63` | khớp `pan_id: 6755` của z2m |
+| Địa chỉ | short/short, PAN compression | dst `0x0000` = coordinator |
+
+### 4.2 NWK header + auxiliary security header
+
+```
+NWK: FC=0x0208 (data, proto 2, security) | dst | src | radius=1 | seq
+AUX: secCtl=0x28 | frameCounter (LE) | ExtNonce = IEEE(8) | keySeq=0x00
+MIC: 4 byte
+```
+
+**Điểm quyết định (đã từng làm mất toàn bộ report):** `a-data` của CCM* **không
+phải** chỉ 8 byte NWK header, mà là
+
+```
+a-data = NWK header ‖ auxiliary security header
+```
+
+và **trong bản sao đó** (cũng như trong `nonce[12]`) Security Level phải là mức
+thật **5 → `0x2D`**, trong khi byte trên sóng vẫn là `0x28`.
+
+Bằng chứng: frame Link Status 45 B của chính Sonoff chỉ giải mã được với
+`aad = 30 B` (NWK header 16 B vì có thêm 8 B source IEEE + aux 14 B đổi sang
+`0x2D`) và `nonce` kết thúc bằng `0x2D`. Sau khi sửa, mọi frame của ta có MIC
+đúng và z2m nhận ngay.
+
+`nonce = ExtAddr(LE, 8) ‖ frameCounter(LE, 4) ‖ SecurityControl(1)` — counter
+**LSB-first**; viết MSB-first làm MIC sai 100 %.
+
+### 4.3 Telemetry (kênh USB IN)
+
+Điều khiển bằng `TELEMETRY_LEVEL` trong `main.c`:
+
+| Mức | Nội dung |
+|---|---|
+| `0` | im lặng |
+| `1` (mặc định) | dòng vòng đời: `BOOT`, `AS`, `NS`, `CNT`, `ANN`, `REQKEY`, `VERIFY`, `CONFIRM`, `TX`, `ERR_NO_ASSOC` |
+| `2` | thêm hex dump từng frame: `TXF` (frame phát đi), `FJ` (frame nhận), `AR` (frame trong cửa sổ association), `DG` (PHR/byte-count chẩn đoán), `RXO` (kết quả giải mã) |
+
+Ý nghĩa các dòng hay dùng:
+
+| Dòng | Nghĩa |
+|---|---|
+| `AS xxxx` | số attempt association của vòng vừa rồi |
+| `NS <20 byte>` | `node_status[]`: `[13]` RX len, `[14]` short addr (2 B), `[17]` assoc status, `[0]` init, `[10]` CCM, `[12]` TX result |
+| `TX 00xx` | gửi 1 byte: `00` = OK, `01` = lỗi CCM (thường do chip bị halt), `02` = MAC fail |
+| `TXF <hex>` | frame đã seal — dùng để kiểm MIC độc lập bằng Python `AESCCM` |
+| `FJ <hex>` | frame nhận được (đã lọc ACK) |
+
+Kiểm MIC thủ công:
+
+```python
+from cryptography.hazmat.primitives.ciphers.aead import AESCCM
+NWK = bytes.fromhex("01030507090b0d0f00020406080a0c0d")   # network key
+h   = "<chuỗi hex sau TXF>"
+b   = bytes.fromhex(h); nwk = b[9:]
+aux = nwk[8:22]; ctr = int.from_bytes(aux[1:5], "little"); src = aux[5:13]
+aad = nwk[0:8] + b"\x2d" + aux[1:14]
+pt  = AESCCM(NWK, tag_length=4).decrypt(src + ctr.to_bytes(4, "little") + b"\x2d",
+                                        nwk[22:-4], nwk[-4:], aad)
+print(pt.hex())
+```
+
+### 4.4 Trao đổi khoá (Zigbee 3.0)
+
+| Bước | Frame | Ghi chú |
+|---|---|---|
+| Node → TC | `APS Request Key` cmd `0x04`, keytype `0x04` | sau Device Announce |
+| TC → node | `APS Transport Key` (~71 B, không giải mã được vì bọc TCLK) | chứng minh TC đã nhận node |
+| Node → TC | `Verify Key` `0x07` + `Confirm Key` `0x08` | gửi **khi** Transport Key tới, không phải trước |
+
+Nếu gửi Verify quá sớm, TC log
+`ezspZigbeeKeyEstablishmentHandler: status=TC_REQUESTER_VERIFY_KEY_TIMEOUT`.
+
+### 4.5 USB identity
+
+| Trường | Giá trị | Lý do |
+|---|---|---|
+| VID:PID | `1209:CC31` | `0x1209` là VID mã nguồn mở của **pid.codes**; `CC31` = CC2531 |
+| iManufacturer | `opencode` | |
+| iProduct | `TI CC2531 Zigbee 1209` | giống nhau cho mọi board |
+| iSerial | 16 hex từ IEEE | khác nhau → `/dev/serial/by-id` không trùng |
+| bcdDevice | `0x0100` | hai byte này từng bị đặt lệch làm host đọc sai index |
+
+---
+
+## 5. Build
+
+```bash
+cd cc2531-node
+
+# Ảnh phát hành (TELEMETRY_LEVEL 1)
+docker run --rm -e PYTHONPATH=/pydeps \
+  -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+  -v "$PWD":/work -v /tmp/pydeps:/pydeps -v "$HOME/miniconda3:$HOME/miniconda3" \
+  -w /work/stack build-env:1 "$HOME/miniconda3/bin/python3" tools/llvm/firmware.py \
+  --tools ../llvm-toolchain/bin --llvm-src ../llvm-src \
+  --output /work/app-128k-assoc/build --board external --image join --variant app \
+  --app ../app-128k-assoc
+```
+
+Yêu cầu: `pyelftools` trong `/tmp/pydeps`; `llvm-src` phải **đúng commit pinned**
+(`stack/tools/llvm/toolchain.json`) và `git status` sạch — nếu không, `firmware.py`
+từ chối build ("requires the exact clean pinned ... revision"). Bản dọn dẹp dùng
+sparse-checkout chỉ giữ `llvm/lib/Target/MCS51`, `llvm/test/CodeGen/8051`,
+`llvm/include`, `llvm/cmake` nên vẫn build **byte-identical**.
+
+Ảnh muốn xem hex dump: sửa `#define TELEMETRY_LEVEL 1` → `2` rồi build lại.
+
+---
+
+## 6. Nạp chip
+
+```bash
+cd cc2531-node
+python3 pico-flasher/cc_flash.py --port /dev/ttyACM0 info                # đọc ID/IEEE
+python3 pico-flasher/cc_flash.py --port /dev/ttyACM0 flash  app-128k-assoc/build/firmware.hex
+python3 pico-flasher/cc_flash.py --port /dev/ttyACM0 verify app-128k-assoc/build/firmware.hex
+```
+
+`flash` tự `erase` → ghi từng chunk 2 KB → đọc lại verify → `S` (resume).
+`verify` **không** resume: chip ở trạng thái halt, phải gửi `S` hoặc reset trước
+khi test (nếu không `report()` trả `TX 01xx`).
+
+Chi tiết dây nối, giao thức và lỗi thường gặp: `pico-flasher/README.md`.
+
+---
+
+## 7. Chạy và kiểm chứng
+
+```bash
+cd ..                                     # thư mục dự án
+./start.sh                                # z2m + mosquitto
+docker exec zigbee-mosquitto mosquitto_pub -h localhost \
+  -t zigbee2mqtt/bridge/request/permit_join -m '{"value":true,"time":254}'
+# reset node (rút/cắm USB, hoặc Pico: I → D → S), chờ ~40 s
+
+printf 'HELLO' > /dev/ttyACM1             # hoặc /dev/ttyACM2
+docker logs --since 20s zigbee2mqtt 2>&1 | sed 's/\x1b\[[0-9;]*m//g' \
+  | grep -E "Received Zigbee message|senderShortId"
+```
+
+Kỳ vọng: `Received Zigbee message from '0x00124b000feb81c6', type 'attributeReport',
+cluster 'msTemperatureMeasurement'` (hoặc `ezspIncomingMessageHandler: type=UNICAST`
+ở mức debug), `senderShortId` đúng node vừa gửi.
+
+---
+
+## 8. Xử lý sự cố
+
+| Triệu chứng | Nguyên nhân | Cách kiểm tra / sửa |
+|---|---|---|
+| `TX 01xx` (lỗi CCM) | chip bị halt sau `verify`, hoặc AES engine chưa được khởi tạo lại | gửi `S`/reset; kiểm tra `DMA1CFG` chỉ được clear 1 lần lúc boot |
+| `TX 02xx` (MAC fail) | kênh bận, vừa gửi broadcast xong | firmware đã thử lại 2 lần; chờ 0.6 s giữa các byte |
+| `ERR_NO_ASSOC` | chưa association xong, `local_address` còn `0x1234` | xem `AS`/`NS`, chờ ~40 s sau reset |
+| Radio `TX_DONE` nhưng z2m không thấy | (đã sửa) a-data thiếu aux header / counter MSB-first | kiểm MIC bằng script ở §4.3 |
+| z2m log `Data is from unknown device` | z2m mất entry của thiết bị (hoặc chưa từng có) | `bridge/request/device/remove` + rejoin; hoặc nạp entry vào `database.db` |
+| `/dev/serial/by-id` trùng tên | firmware cũ `1234:5678` | dùng bản mới (`1209:cc31` + serial = IEEE) |
+| `ERR identify` từ Pico | chỉ thông GND+RESET, không thông DD/DC (hoặc đảo 2 dây) | xem `pico-flasher/README.md` §Lỗi |
+
+---
+
+## 9. Giới hạn đã biết / việc còn lại
+
+Xem `../PLAN.md`. Tóm tắt:
+
+1. **Verify/Confirm Key**: đã gửi đúng thời điểm trong code nhưng chưa quan sát
+   được hiệu ứng (TC không gửi Transport Key mới trong các lần đo cuối).
+2. **ZDO Interview**: code đầy đủ nhưng đang tắt (`ZDO_INTERVIEW 0`) vì giải mã
+   trong cửa sổ poll làm hỏng AES cho lần mã hoá sau → z2m để thiết bị là `Unknown`.
+   Hệ quả: chưa có MQTT `text` qua converter (cần `modelId`).
+3. **`nwk_counter` không lưu flash** (rủi ro brick với API flash hiện tại); hiện
+   chấp nhận được vì node luôn re-associate khi boot.
+4. **Chip CC2531 #2** (nạp firmware không thoát được) chưa debug.
+
+---
+
+# Phần B — Nhật ký kỹ thuật (giữ nguyên lịch sử)
+
+> Toàn bộ số đo, thí nghiệm và ngõ cụt từ lúc bắt đầu. Các tham chiếu tới
+> `app-128k`, `app-128k-rx`, `app-coord`, `app-uart`, `app-zigbee-uart`,
+> `build-*` chỉ còn giá trị lịch sử — những thư mục đó đã được xoá.
 
 > Cập nhật lần cuối: 2026-12-03. Mọi số liệu dưới đây đo trên máy lab, không phải ước lượng.
 
