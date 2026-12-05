@@ -177,9 +177,9 @@ static void handle(String line) {
   }
 
   if (cmd == "N") {
-    // N <us> — đổi độ dài nửa xung debug clock (1..50 us) cho chip rev cũ.
-    unsigned long us = parseHexUL(line.substring(line.indexOf(' ') + 1));
-    if (us < 1 || us > 50) { Serial.println("ERR us"); return; }
+    // N <us> — độ dài nửa xung debug clock, THẬP PHÂN, 1..2000 us.
+    long us = line.substring(line.indexOf(' ') + 1).toInt();
+    if (us < 1 || us > 2000) { Serial.println("ERR us"); return; }
     ccdbg_delayUs = (int)us;
     Serial.print("DELAY ");
     Serial.println(ccdbg_delayUs);
@@ -203,6 +203,59 @@ static void handle(String line) {
     digitalWrite(PIN_RESET, HIGH);
     delay(2);
     Serial.println("OK reset-entry");
+    return;
+  }
+
+  if (cmd == "RST2") {
+    // RST2 <holdMs> <halfUs> <pulses> — entry rất chậm cho board có tụ/trở trên DC.
+    int a = line.indexOf(' ');
+    int b = line.indexOf(' ', a + 1);
+    int c = line.indexOf(' ', b + 1);
+    long holdMs = line.substring(a + 1, b).toInt();
+    long halfUs = line.substring(b + 1, c).toInt();
+    int pulses   = line.substring(c + 1).toInt();
+    if (holdMs < 0 || holdMs > 2000 || halfUs < 1 || halfUs > 5000 || pulses < 1 || pulses > 20) {
+      Serial.println("ERR args"); return;
+    }
+    pinMode(PIN_RESET, OUTPUT);
+    pinMode(PIN_DC, OUTPUT);
+    pinMode(PIN_DD, INPUT);
+    digitalWrite(PIN_DC, LOW);
+    digitalWrite(PIN_RESET, LOW);
+    delay(holdMs);
+    for (int i = 0; i < pulses; i++) {
+      digitalWrite(PIN_DC, HIGH); delayMicroseconds(halfUs);
+      digitalWrite(PIN_DC, LOW);  delayMicroseconds(halfUs);
+    }
+    digitalWrite(PIN_RESET, HIGH);
+    delay(5);
+    Serial.print("OK entry hold=");
+    Serial.print(holdMs);
+    Serial.print("ms half=");
+    Serial.print(halfUs);
+    Serial.print("us pulses=");
+    Serial.println(pulses);
+    return;
+  }
+
+  if (cmd == "RAWID") {
+    // RAWID — gửi thẳng GET_CHIP_ID (0x68) và in ra những gì nhận được.
+    unsigned short out = 0;
+    int r = ccdbg_command(CCDBG_COMMAND_GET_CHIP_ID, 0, 0, 0, &out, 2);
+    if (r < 0) { Serial.println("RAWID none"); return; }
+    Serial.print("RAWID ");
+    Serial.print((out >> 8) & 0xff, HEX);
+    Serial.print(' ');
+    Serial.println(out & 0xff, HEX);
+    return;
+  }
+
+  if (cmd == "RAWSTAT") {
+    // RAWSTAT — READ_STATUS (0x34), cho biết chip có nghe lệnh không.
+    int v = ccdbg_command(CCDBG_COMMAND_READ_STATUS, 0, 0, 0, 0, 2);
+    if (v < 0) { Serial.println("RAWSTAT none"); return; }
+    Serial.print("RAWSTAT ");
+    Serial.println(v & 0xff, HEX);
     return;
   }
 

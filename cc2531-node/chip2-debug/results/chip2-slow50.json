@@ -1,0 +1,8 @@
+{
+  "ping": "PONG PICO_CCDBG 1",
+  "pins": "PINS RESET=GP10 DC=GP11 DD=GP12 DELAY_US=32",
+  "levels": "PINS DD(dc0)=1 DD(dc1)=1 DD(rst1)=1 DD(rst0)=1 DELAY_US=32",
+  "delay": "ERR us",
+  "entry": "OK reset-entry",
+  "identify": "ERR identify"
+}
