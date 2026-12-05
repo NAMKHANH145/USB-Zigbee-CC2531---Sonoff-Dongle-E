@@ -1,0 +1,19 @@
+{
+  "thiet_bi": "0451:16a8 TI CC2531 USB CDC",
+  "serial": "__0X00124B001CD4F30A",
+  "bcdDevice": "0.09",
+  "device_class": "0x02 Communications, 50 mA bus powered",
+  "interface_0": "class 0x02 CDC Communication, sub 0x02 ACM, EP 0x82 Interrupt IN 64B",
+  "interface_1": "class 0x0A CDC Data, EP 0x84 Bulk IN 64B, EP 0x04 Bulk OUT 64B",
+  "vendor_specific_interface": false,
+  "znp": {
+    "SYS_PING_115200": "khong phan hoi",
+    "SYS_PING_38400": "khong phan hoi",
+    "SYS_PING_57600": "khong phan hoi",
+    "SYS_PING_9600": "khong phan hoi",
+    "SYS_VERSION_115200": "khong phan hoi",
+    "ket_luan": "khong phai ZNP"
+  },
+  "echo": {"A": "khong", "hello": "khong", "1..8": "khong", "listen_2s": "im lang"},
+  "control_vendor_0xC0_0xC5": "khong thu duoc (pyusb bi tu choi quyen, nhung descriptors da cho thay khong co interface vendor-specific)"
+}

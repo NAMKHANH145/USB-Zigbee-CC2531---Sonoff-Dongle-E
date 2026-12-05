@@ -26,7 +26,24 @@ firmware và cách nạp cũ).
 ⇒ Vấn đề **không phải** ở dây RESET, mà ở **bước đưa chip vào debug mode**: hoặc DC
 không tới chân chip, hoặc 2 xung DC quá nhanh so với silicon này (giả thuyết H1).
 
-## 3. Triệu chứng gốc (baseline)
+## 3. Chip #2 chạy firmware gì (đo qua USB, không cần VOM)
+
+`results/chip2-usb-probe.json`
+
+| Câu hỏi | Đo được | Kết luận |
+|---|---|---|
+| USB descriptor | device class `0x02 Communications`, iProduct **`TI CC2531 USB CDC`**, bcdDevice `0.09`, 2 interface: `0x02 CDC-ACM` (EP `0x82` interrupt) + `0x0A CDC Data` (EP `0x84` bulk IN / EP `0x04` bulk OUT) | firm­ware **TI USB CDC demo**, KHÔNG có interface vendor-specific |
+| Có phải SmartRF Packet Sniffer? | sniffer dùng interface **class `0xFF`** + bulk, còn đây là CDC chuẩn | **không** → không dùng được với `whsniff`/Wireshark |
+| Có phải ZNP (dùng được với z2m)? | `SYS_PING FE 00 21 01 20` và `SYS_VERSION` ở 115200 / 38400 / 57600 / 9600 (DTR+RTS bật) | **không phản hồi byte nào** → **không phải ZNP** |
+| Có echo gì không? | gửi `A`, `hello`, `01..08`, `1234?Vv`, lắng nghe 2 s | **im lặng hoàn toàn** (firmware không xử lý dữ liệu tới) |
+| Nạp qua USB (SBL) được không? | CC2531 **không có bootloader trong ROM**; SBL của TI chạy trên **UART0 (P0_2/P0_3)** và cần handshake `0xEF` | **không** — firmware CDC này không nối UART ra USB, nên đường USB **không** thay được CC-Debug |
+
+⇒ Chip #2 hiện là một **cổng COM giả câm** (TI USB CDC demo). Nó không làm được
+ZNP, không làm sniffer, không nạp được qua USB. Muốn dùng nó thì vẫn phải sửa
+được đường debug (đo VOM tại chân IC như §6 T2, hoặc hàn dây trực tiếp lên
+P2_1/P2_2/RESET_N của IC).
+
+## 4. Triệu chứng gốc (baseline)
 
 `results/chip2-baseline.json`, firmware Pico hiện tại (`pico-flasher`):
 
@@ -45,7 +62,7 @@ identify : ERR identify                                        ← không có ID
 ⇒ Còn 2 khả năng, phải tách bằng đo: (a) dây/pad của **board này** không nối
 đúng chân trong chip, (b) chip không chấp nhận tốc độ xung/thời điểm vào debug.
 
-## 4. Bộ đồ nghề
+## 5. Bộ đồ nghề
 
 | File | Việc |
 |---|---|
@@ -62,7 +79,7 @@ Lệnh mới của `slowpico` (không có trong bản đang chạy):
 | `N <us>` | nửa xung debug clock 1…50 µs |
 | `RST` | vào debug mode thủ công: RESET=0 **15 ms**, 2 xung DC (nửa xung 10 µs) trong lúc RESET=0, thả RESET=1, chờ 2 ms |
 
-## 5. Trình tự test (làm đúng thứ tự, mỗi bước ghi kết quả)
+## 6. Trình tự test (làm đúng thứ tự, mỗi bước ghi kết quả)
 
 ### T1 — A/B trên cùng dây, cùng Pico (không cần nạp lại Pico)
 1. Cắm **chip #1** (con tốt) vào đúng bộ dây đó → `python3 probe.py --label chip1`
