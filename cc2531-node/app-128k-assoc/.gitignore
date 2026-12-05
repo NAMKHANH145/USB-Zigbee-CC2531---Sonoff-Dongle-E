@@ -1,4 +1,4 @@
-build/
-*.hex
+build/*
+!build/firmware.hex
+!build/receipt.json
 *.elf
-receipt.json
