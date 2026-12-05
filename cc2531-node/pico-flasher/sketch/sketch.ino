@@ -44,12 +44,8 @@ void ccdbgDevice_setPinDirection(CCDBG_PIN pin, int output) {
   pinMode(p, output ? OUTPUT : INPUT);
 }
 
-/* Độ dài mỗi nửa xung debug clock, tính bằng microsecond. Chip revision cũ
- * hoặc dây dài có thể cần chậm hơn; đổi bằng lệnh N (xem handle()). */
-int ccdbg_delayUs = 1;
-
 void ccdbgDevice_delay(void) {
-  delayMicroseconds(ccdbg_delayUs);
+  delayMicroseconds(1);
 }
 
 }  // extern "C"
@@ -136,36 +132,6 @@ static void handle(String line) {
     return;
   }
 
-  if (cmd == "N") {
-    // N <us> — đổi độ dài nửa xung debug clock (1..50 us) cho chip rev cũ.
-    unsigned long us = parseHexUL(line.substring(line.indexOf(' ') + 1));
-    if (us < 1 || us > 50) { Serial.println("ERR us"); return; }
-    ccdbg_delayUs = (int)us;
-    Serial.print("DELAY ");
-    Serial.println(ccdbg_delayUs);
-    return;
-  }
-
-  if (cmd == "RST") {
-    // RST — vào debug mode bằng tay, timing chậm theo SWRA124:
-    // giữ RESET=0 >=10 ms, 2 xung DC (nửa xung 10 us) trong lúc RESET=0,
-    // thả RESET=1, chờ 2 ms. Sau đó phải gửi I.
-    pinMode(PIN_RESET, OUTPUT);
-    pinMode(PIN_DC, OUTPUT);
-    pinMode(PIN_DD, INPUT);
-    digitalWrite(PIN_DC, LOW);
-    digitalWrite(PIN_RESET, LOW);
-    delay(15);
-    for (int i = 0; i < 2; i++) {
-      digitalWrite(PIN_DC, HIGH); delayMicroseconds(10);
-      digitalWrite(PIN_DC, LOW);  delayMicroseconds(10);
-    }
-    digitalWrite(PIN_RESET, HIGH);
-    delay(2);
-    Serial.println("OK reset-entry");
-    return;
-  }
-
   if (cmd == "G") {
     // G — doc trang thai chan debug de biet day co noi that khong.
     // DD float (khong noi) se doc 1 mai; mot chip dang chay se keo DD.
@@ -191,9 +157,7 @@ static void handle(String line) {
     Serial.print(" DD(rst1)=");
     Serial.print(dd_reset_high);
     Serial.print(" DD(rst0)=");
-    Serial.print(dd_reset_low);
-    Serial.print(" DELAY_US=");
-    Serial.println(ccdbg_delayUs);
+    Serial.println(dd_reset_low);
     return;
   }
 

@@ -1,0 +1,6 @@
+{
+  "ping": "PONG PICO_CCDBG 1",
+  "pins": "ERR not identified; send I first",
+  "levels": "PINS DD(dc0)=1 DD(dc1)=1 DD(rst1)=1 DD(rst0)=1",
+  "identify": "ERR identify"
+}
