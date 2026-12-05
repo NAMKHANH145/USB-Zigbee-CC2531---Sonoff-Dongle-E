@@ -33,6 +33,7 @@ Hai con chạy **cùng một ảnh**, khác nhau ở serial (lấy từ IEEE) n�
 | `cc2531-node/app-128k-assoc/` | **firmware CC2531** (C, LLVM/SDCC, `src/main.c`, `src/usb_cdc.c`, `src/usb_tx.c`) |
 | `cc2531-node/app-128k-assoc/build/firmware.hex` | ảnh phát hành (92 404 B, 128 KB flash, còn ~8 KB) |
 | `cc2531-node/pico-flasher/cc_flash.py` | nạp chip qua Raspberry Pi Pico (`/dev/ttyACM0`) |
+| `cc2531-node/chip2-debug/` | **đồ nghề chẩn đoán con chip #2** (`probe.py`, `hold_levels.py`, `slowpico/`, `results/`) |
 | `data-sonoff/` | dữ liệu zigbee2mqtt của coordinator Sonoff |
 | `pc/` | `z2mctl.py` (MQTT), `uart_text.py` (gửi text), `chip_read.py` |
 | `HANDOFF.md` | nhật ký kỹ thuật đầy đủ (§1–§15), gồm cả các ngõ cụt |
@@ -83,6 +84,7 @@ docker run --rm -e PYTHONPATH=/pydeps \
 | USB identity `1209:cc31`, tên `TI CC2531 Zigbee 1209`, serial = IEEE | ✔ |
 | z2m hiện model/tên (`CC2531_UART`) + MQTT `text` | ✘ **xem `PLAN.md` mục 3–4** |
 | Sleepy poll keepalive, TX retry, key exchange đúng thứ tự | ✔ |
+| Chip #2 (`0451:16a8`) nạp được firmware của ta | ✘ **xem §6** (đường debug CC `DC`/`DD` chưa tới chân IC) |
 
 Chi tiết từng bước, số đo, các ngõ cụt: **`HANDOFF.md`**.
 
@@ -94,3 +96,84 @@ Chi tiết từng bước, số đo, các ngõ cụt: **`HANDOFF.md`**.
 * Đừng dùng tên by-id cố định trong script nếu cắm nhiều chip — mỗi con một
   serial, hoặc dùng thẳng `/dev/ttyACM*`.
 * Firmware giữ nguyên `usb_cdc.c` gốc (chỉ đổi VID/PID + thêm string descriptor).
+
+## 6. Con chip #2 (dongle cũ) — đang bị chặn ở đường debug
+
+Con thứ 3 trong lab **không nạp được** vì CC-Debug không vào được; mọi thứ khác
+của nó vẫn tốt. Hồ sơ: `cc2531-node/chip2-debug/README.md`, số đo:
+`cc2531-node/chip2-debug/results/`.
+
+| | |
+|---|---|
+| USB | `0451:16a8`, iProduct `TI CC2531 USB CDC`, bcdDevice `0.09` |
+| IEEE / serial | `00:12:4b:00:1c:d4:f3:0a` / `__0X00124B001CD4F30A` |
+| Firmware đang chạy | **TI USB CDC demo** (CDC-ACM, EP `0x82` int / `0x84` bulk in / `0x04` bulk out) |
+| Triệu chứng | `I`/`RAWID`/`RAWSTAT` → *không một byte trả lời*; `identify` = `ERR identify` |
+
+### 6.1 Đã loại trừ bằng số đo (đừng thử lại)
+
+| Giả thuyết | Cách kiểm | Kết quả |
+|---|---|---|
+| Tốc độ xung DC quá nhanh (tụ/RC trên board) | `probe.py --slow 5/10/20`, `RST2` nửa xung **100 µs → 5 ms** | ✘ vẫn im lặng ⇒ **không phải timing** |
+| RESET không tới chip | gửi `I`, poll `lsusb -d 0451:16a8` mỗi 4 ms | ✔ RESET **thông** (USB rớt rồi hiện lại) |
+| Chip bị Debug Lock | đặc tả CC2531: lock chỉ chặn đọc flash, `GET_CHIP_ID` vẫn trả lời | ✘ không phải lock (không có byte nào) |
+| Là ZNP (dùng được với z2m) | `SYS_PING`/`SYS_VERSION` @ 115200/38400/57600/9600 | ✘ không phản hồi |
+| Là SmartRF Packet Sniffer | descriptor: CDC chuẩn, **không** có interface class `0xFF` | ✘ không dùng được với `whsniff` |
+| Nạp qua USB (SBL) | CC2531 không có ROM bootloader; SBL chạy trên UART0, firmware này không bridge | ✘ |
+| Dây đứt (theo VOM) | đo thông mạch Pico ↔ pad header | ✔ thông 100 % |
+
+⇒ Còn lại **chỉ có thể** là: `DC` (`P2_2`) hoặc `DD` (`P2_1`) **không tới chân IC**
+(pad header ↔ chân QFN có vấn đề), hoặc header hàn ngược chiều.
+
+### 6.2 Năm phương án cứu (không hàn chân IC)
+
+**Cách 1 — cấp nguồn ngoài, cách ly khối USB (ưu tiên số 1, không cần hàn)**
+1. Rút cáp USB của CC2531 ra khỏi máy tính.
+2. Nối `3V3(OUT)` (**pin 36**) của Pico → **pin 2 (VDD)** header 2×5 (ngay cạnh pin 1 GND). Giữ nguyên GND/DC/DD/RESET.
+3. `cd cc2531-node/chip2-debug && python3 probe.py --slow 20`
+
+*Đạt khi:* LED trên board sáng và `probe.py` trả `ID B5 REV … IEEE 00124B001CD4F30A`.
+
+**Cách 2 — chấm dây vào lỗ test-pad mặt dưới (bỏ qua header bị oxy hoá)**
+1. Lật mặt dưới board: hàng lỗ đồng tròn không nhựa là test-pad nối thẳng vào
+   `RESET`, `DC` (P2_2), `DD` (P2_1), `VDD`, `GND` **trước khi** lên header.
+2. Giữ GND + RESET trên header; rút 2 dây `DC` (GP11) và `DD` (GP12) khỏi Pico.
+3. Tì đầu dây vào 2 lỗ tương ứng ở mặt dưới, chạy `probe.py --slow 20`; nếu không
+   được thì **đổi chéo** 2 lỗ.
+
+*Đạt khi:* ra `ID B5` ngay lúc đầu dây tì đúng cặp lỗ.
+
+**Cách 3 — dùng chính Pico làm đầu dò số (thay VOM)**
+1. `GP13` = `INPUT_PULLDOWN`, `GP11` (DC) nhấp nháy **1 Hz**.
+2. Một dây từ `GP13` chạm lần lượt từng lỗ test-pad / từng chân header.
+3. Xem terminal: cần thấy `PROBE_IN=1` **đồng bộ** với `DC_OUT=1`.
+
+*Đạt khi:* tìm ra đúng lỗ của đường DC (rồi làm Cách 2 với lỗ đó).
+
+**Cách 4 — đảo giắc 2×5 180° (lô dongle hàn ngược header)**
+Rút giắc 2×5, xoay 180°, cắm lại — **tuyệt đối không nối 3V3** trong lúc thử
+(tránh chạm ngược nguồn) — chạy lại `probe.py`.
+*Đạt khi:* USB của chip tụt lúc Pico kéo RESET **và** đọc được `ID B5`.
+
+**Cách 5 — chấm lại thiếc (để dành khi có mỏ hàn + VOM)**
+Đo thông mạch header ↔ test-pad mặt dưới, đo áp theo timeline
+`hold_levels.py` (pha 1: DC = 3.3 V; pha 2: DC = 0 V). Chân nào nứt thiếc ngầm
+thì chấm lại, hoặc hàn dây dupont vào **lỗ test-pad to** ở mặt dưới.
+*Đạt khi:* `cc_flash.py info` đọc đủ ID/REV/IEEE.
+
+### 6.3 Cần ảnh chụp để chỉ đúng lỗ
+
+Chụp cận cảnh **mặt dưới (khu vực lỗ debug)** và **quanh header 2×5** rồi đưa
+vào phiên sau — nhìn đường mạch in là chỉ được chính xác lỗ nào `DC`, lỗ nào
+`DD`, khỏi dò mò.
+
+### 6.4 Nạp Pico không cần giữ nút BOOTSEL
+
+```bash
+cd cc2531-node/chip2-debug/slowpico && ./build.sh
+arduino-cli upload -p "$(readlink -f /dev/serial/by-id/usb-Raspberry_Pi_Pico*-if00)" \
+  --fqbn rp2040:rp2040:rpipico --input-dir build
+```
+Pico tự vào bootloader bằng 1200-bps touch rồi tự chạy lại (đã dùng thật).
+Số `/dev/ttyACM*` **đổi mỗi lần chip CC2531 reset** → luôn tìm cổng bằng
+`/dev/serial/by-id/usb-Raspberry_Pi_Pico*` (các script trong `chip2-debug/` tự tìm).
